@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """A small CPU ray tracer for the Gaciu animatic; no downloaded models/assets.
-Renders 3-D ellipsoids, boxes and planes, then assemble.py animates the shots.
+Renders a time-varying 3-D scene at each frame for assemble.py.
 """
 import math, os, sys, time
 os.environ['OPENBLAS_NUM_THREADS'] = '1'
 import numpy as np
 from PIL import Image, ImageFilter
 
-W,H=800,450
-OUT=sys.argv[1] if len(sys.argv)>1 else 'frames'
-os.makedirs(OUT,exist_ok=True)
+W,H=480,270
+OUT='frames'
 class Scene:
- def __init__(self, outside=False):
-  self.objects=[]; self.outside=outside
+ def __init__(self, outside=False, t=0, kind=""):
+  self.objects=[]; self.outside=outside; self.t=t; self.kind=kind
  def ell(self, p, r, color, rough=.7, axis=None):
   # Rotation: local Z aligns with axis, for limbs and eye stalks.
   M=np.eye(3)
@@ -47,34 +46,60 @@ def room(s):
  s.box((0,4.85,.10),(7,.14,.10),(.35,.29,.23))
 
 def owner(s,x,y,z=0,pose='sad'):
- skin=(.64,.42,.29); clothes=(.25,.32,.33); pants=(.10,.14,.17)
- # back-facing person with slumped posture
- s.ell((x,y,z+1.18),(.31,.20,.50),clothes)
- s.ell((x,y-.03,z+1.74),(.23,.20,.27),skin)
- s.ell((x,y+.005,z+1.90),(.24,.21,.14),(.11,.085,.07))
- for dx in [-.14,.14]:
-  s.rod((x+dx,y,z+.80),(x+dx*1.15,y-.03,z+.18),.105,pants)
-  s.ell((x+dx*1.15,y-.12,z+.12),(.13,.23,.10),(.065,.07,.07))
+ # A simple recognisable sponge character, built from animated 3-D primitives.
+ t=s.t; walk=s.kind in ('alone','door','street','reunion','memory'); stride=math.sin(t*3.0) if walk else 0
+ x += (.30*math.sin(t*.42) if walk else .045*math.sin(t*.8))
+ y += (.22*math.sin(t*.42) if walk else 0)
+ bob=(.035*abs(stride) if walk else .018*math.sin(t*1.5)); z+=bob
+ yellow=(.88,.69,.16); shirt=(.83,.82,.70); pants=(.33,.19,.10); black=(.06,.06,.055)
+ # Square sponge body, white shirt, brown shorts.
+ s.box((x,y,z+1.20),(.31,.18,.43),yellow)
+ s.box((x,y-.005,z+.80),(.31,.185,.13),shirt)
+ s.box((x,y,z+.63),(.31,.19,.09),pants)
+ # Tie, freckles and face on the forward-facing surface.
+ s.ell((x,y-.195,z+.79),(.035,.025,.10),(.65,.09,.08))
+ for dx in [-.145,.145]:
+  s.ell((x+dx,y-.197,z+1.33),(.125,.045,.135),(.91,.92,.85),.3)
+  s.ell((x+dx,y-.240,z+1.32),(.048,.025,.055),(.22,.50,.69),.25)
+  s.ell((x+dx,y-.263,z+1.32),(.024,.012,.03),black,.15)
+ s.ell((x,y-.245,z+1.15),(.065,.11,.042),yellow)
+ s.ell((x,y-.195,z+1.02),(.12,.025,.035),(.36,.18,.08))
+ for dx,dz in [(-.24,1.48),(.23,1.48),(-.24,1.04),(.24,1.06),(-.26,1.23),(.25,1.24)]:
+  s.ell((x+dx,y-.187,z+dz),(.027,.012,.020),(.61,.48,.12))
+ # Alternating feet create a visible walking cycle in the search shots.
  for side in [-1,1]:
-  elbow=(x+side*.43,y-.06,z+1.05); hand=(x+side*.38,y-.17,z+.79)
-  if pose=='reach' and side==1: elbow=(x+.49,y-.20,z+1.30); hand=(x+.74,y-.36,z+1.18)
-  s.rod((x+side*.26,y,z+1.48),elbow,.10,clothes); s.rod(elbow,hand,.075,skin); s.ell(hand,(.085,.085,.095),skin)
+  dx=side*.15; swing=side*stride*.20
+  s.rod((x+dx,y,z+.58),(x+dx,y+swing,z+.18),.035,yellow)
+  s.ell((x+dx,y+swing-.09,z+.11),(.13,.20,.085),black)
+ # Arms gesture with changing elbow and hand positions, including a reaching gesture.
+ wave=math.sin(t*1.7)
+ for side in [-1,1]:
+  lift=(.23+.16*wave) if pose=='reach' and side==1 else (.10*wave*side + .16*stride*side)
+  elbow=(x+side*.43,y-.03,z+1.07+lift); hand=(x+side*(.50+.05*wave),y-.13,z+.87+2*lift)
+  s.rod((x+side*.30,y,z+1.37),elbow,.037,yellow); s.rod(elbow,hand,.032,yellow); s.ell(hand,(.065,.055,.06),yellow)
 
 def snail(s,x,y,z=0,scale=1):
+ # Gary crawls and moves his eye stalks in real 3-D, not a panned still.
+ t=s.t; x+=.30*math.sin(t*.65); y-=.06*t if s.kind=='snailstreet' else 0
+ wobble=.04*math.sin(t*3); blink=max(.18,1-8*max(0,1-abs((t%3.4)-1.7)/.13))
  def p(v): return (x+v[0]*scale,y+v[1]*scale,z+v[2]*scale)
  def e(v,r,c,rough=.6): s.ell(p(v),tuple(a*scale for a in r),c,rough)
  def rod(a,b,r,c): s.rod(p(a),p(b),r*scale,c)
- body=(.57,.61,.43); shell=(.48,.27,.19)
+ body=(.30,.66,.68); shell=(.77,.43,.49)
  e((0,0,.17),(.58,.82,.19),body); e((0,-.48,.35),(.34,.35,.36),body)
  e((0,.18,.62),(.54,.51,.58),shell,.32)
- # shell spiral, visible on the camera-facing side
+ # Red spiral follows the visible curved shell surface.
  for i in range(32):
-  t=i/31; ang=t*math.pi*3.5; rad=.36*(1-t)+.035
-  e((math.cos(ang)*rad,-.305,.63+math.sin(ang)*rad),(.024,.018,.024),(.72,.53,.34))
+  q=i/31; ang=q*math.pi*3.5; rad=.39*(1-q)+.025
+  xx=math.cos(ang)*rad; zz=math.sin(ang)*rad
+  front=.18-.51*math.sqrt(max(.05,1-(xx/.54)**2-(zz/.58)**2))-.014
+  e((xx,front,.62+zz),(.027,.024,.027),(.65,.10,.19))
  for side in [-1,1]:
-  rod((side*.18,-.58,.48),(side*.23,-.59,.90),.045,body)
-  e((side*.23,-.59,.96),(.12,.11,.12),(.76,.77,.60))
-  e((side*.23,-.687,.96),(.048,.025,.055),(.035,.035,.025),.2)
+  stalkx=side*.23+wobble
+  rod((side*.18,-.58,.48),(stalkx,-.59,.90),.045,body)
+  e((stalkx,-.59,.96),(.12,.11,.12*blink),(.89,.83,.40))
+  e((stalkx,-.687,.96),(.052,.025,.055*blink),(.69,.12,.19),.2)
+  e((stalkx,-.711,.96),(.025,.012,.03*blink),(.035,.035,.025),.2)
 
 def bowl(s,x,y):
  s.ell((x,y,.10),(.46,.35,.10),(.40,.22,.14)); s.ell((x,y-.005,.16),(.35,.26,.035),(.065,.05,.045))
@@ -85,8 +110,8 @@ def peanuts(s,x,y,z):
   a=i*2.4; r=.13+(i%3)*.11
   s.ell((x+math.cos(a)*r,y+math.sin(a)*r,z+.15),(.12,.065,.06),(.65,.49,.29),.9, (math.cos(a),math.sin(a),.1))
 
-def scene(kind):
- s=Scene(kind in ('street','snailstreet','dream'))
+def scene(kind, t=0):
+ s=Scene(kind in ('street','snailstreet','dream'),t,kind)
  if not s.outside: room(s)
  if kind=='alone': owner(s,.8,1.0); bowl(s,-.8,-.2)
  elif kind=='bowl': bowl(s,0,0); owner(s,1.6,2.5)
@@ -107,8 +132,9 @@ def scene(kind):
   snail(s,0,0,scale=1.15)
   for i in range(7): s.box((-6+i*2,6,1.2),(.8,.5,1.2),(.08,.12,.15))
  elif kind=='dream':
-  # little wooden boat carrying Gaciu, on a dreamlike reflective sea
-  s.ell((0,.2,.35),(1.6,.72,.27),(.33,.19,.12)); snail(s,0,.1,.48,.65)
+  # little boat and Gary bob on the dreamlike sea
+  bob=.09*math.sin(t*1.5)
+  s.ell((0,.2,.35+bob),(1.6,.72,.27),(.33,.19,.12)); snail(s,0,.1,.48+bob,.65)
   s.rod((.8,.3,.45),(.8,.3,2.4),.035,(.43,.29,.18)); s.box((1.15,.31,1.7),(.32,.025,.50),(.66,.66,.57))
  return s
 
@@ -166,7 +192,7 @@ def render(s,eye,target,fov=42):
  fog=np.clip((dist-9)/32,0,.32); rgb=rgb*(1-fog[:,None])+bg*fog[:,None]
  rgb=np.maximum(rgb,0)**.82; vignette=np.clip(1-.26*(xx.reshape(-1)**2+(yy.reshape(-1)*1.4)**2),.68,1); rgb*=vignette[:,None]
  arr=np.uint8(np.clip(rgb.reshape(H,W,3)*255,0,255)); im=Image.fromarray(arr)
- print('rendered in %.1fs'% (time.time()-t0),flush=True); return im
+ return im
 
 shots=[
  ('01_alone','alone',(4,-8,3.3),(0,1.4,1.0),42),
@@ -182,5 +208,8 @@ shots=[
  ('11_peanut','peanut',(1.7,-3.7,2.5),(0,.4,.9),32),
  ('12_ring','ring',(1.3,-3,2.1),(0,0,.8),29),
 ]
-for name,k,eye,target,fov in shots:
- print(name,flush=True); render(scene(k),eye,target,fov).save(os.path.join(OUT,name+'.png'))
+if __name__ == '__main__':
+ OUT=sys.argv[1] if len(sys.argv)>1 else 'frames'
+ os.makedirs(OUT,exist_ok=True)
+ for name,k,eye,target,fov in shots:
+  print(name,flush=True); render(scene(k),eye,target,fov).save(os.path.join(OUT,name+'.png'))
