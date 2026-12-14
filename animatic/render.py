@@ -147,7 +147,7 @@ def render(s,eye,target,fov=42):
  # floor plane
  with np.errstate(divide='ignore',invalid='ignore'):
   d=-eye[2]/dirs[:,2]
- mask=(d>0)&(d<dist); dist[mask]=d[mask]; norm[mask]=[0,0,1]; col[mask]=[.20,.22,.21] if s.outside else [.28,.235,.19]; typ[mask]=1
+ mask=(d>0)&(d<dist); dist[mask]=d[mask]; norm[mask]=[0,0,1]; col[mask]=getattr(s, 'floor_color', [.20,.22,.21] if s.outside else [.28,.235,.19]); typ[mask]=1
  for k,p,r,c,rf,M in s.objects:
   p=p.astype(np.float32); r=r.astype(np.float32); oc=eye-p
   if k=='ell':
@@ -155,6 +155,21 @@ def render(s,eye,target,fov=42):
    d=(-b-np.sqrt(np.maximum(disc,0)))/a; mask=hit&(d>.01)&(d<dist)
    if not np.any(mask): continue
    loc=(oc+dirs[mask]*d[mask,None])@M.T; n=(loc/(r*r))@M; norm[mask]=unit(n)
+  elif k=='cone':
+   # Upright elliptical cone: bottom z=-r[2], apex z=+r[2].
+   ox,oy,oz=oc; vx,vy,vz=dirs[:,0],dirs[:,1],dirs[:,2]
+   aa=(vx/r[0])**2+(vy/r[1])**2-(vz/(2*r[2]))**2
+   bb=2*(ox*vx/r[0]**2+oy*vy/r[1]**2)+(1-oz/r[2])*vz/(2*r[2])
+   cc=(ox/r[0])**2+(oy/r[1])**2-(1-oz/r[2])**2/4
+   disc=bb*bb-4*aa*cc
+   with np.errstate(divide='ignore',invalid='ignore'):
+    d1=(-bb-np.sqrt(np.maximum(disc,0)))/(2*aa); d2=(-bb+np.sqrt(np.maximum(disc,0)))/(2*aa)
+   near=np.minimum(d1,d2); far=np.maximum(d1,d2)
+   valid1=(near>.01)&(np.abs(oz+near*vz)<=r[2]); valid2=(far>.01)&(np.abs(oz+far*vz)<=r[2])
+   d=np.where(valid1,near,np.where(valid2,far,1e6)); mask=(disc>=0)&(d<dist)
+   if not np.any(mask): continue
+   h=oc+dirs[mask]*d[mask,None]
+   n=np.stack([2*h[:,0]/r[0]**2,2*h[:,1]/r[1]**2,(1-h[:,2]/r[2])/(2*r[2])],axis=1); norm[mask]=unit(n)
   else:
    with np.errstate(divide='ignore',invalid='ignore'):
     v1=(-r-oc)/dirs; v2=(r-oc)/dirs
@@ -165,7 +180,7 @@ def render(s,eye,target,fov=42):
   dist[mask]=d[mask]; col[mask]=c; rough[mask]=rf; typ[mask]=2
  hit=dist<1e5; pos=eye+dirs*np.minimum(dist,100)[:,None]; n=norm
  key=unit(np.array([-3.,-4.,8.])); fill=unit(np.array([4.,1.,4.])); diff=np.maximum(n@key,0); dif2=np.maximum(n@fill,0)
- light=.24+.62*diff+.19*dif2
+ light=.24+.62*diff+.19*dif2+getattr(s,'ambient_adjust',0)
  # procedural material textures and grounding on the floor
  noise=(np.sin(pos[:,0]*47+np.sin(pos[:,1]*9))*np.sin(pos[:,1]*37+pos[:,2]*21))*0.015
  floor=typ==1
